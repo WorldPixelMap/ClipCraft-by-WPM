@@ -1,6 +1,6 @@
 <div align="center">
   <img src="logo.png" alt="Local ClipCraft by WPM Logo" width="84" height="84" />
-  <h1>Local ClipCraft by WPM</h1>
+  <h1>Local ClipCraft by WPM <img src="https://img.shields.io/badge/Version-v1.0.2-38bdf8?style=flat-square" alt="Version v1.0.2" /></h1>
   <p>
     <strong>Turn long YouTube, Twitch, Kick, TikTok &amp; Facebook videos and live streams into viral short clips with word-by-word highlighted captions — 100% locally on your own computer!</strong>
   </p>
@@ -67,56 +67,95 @@
 
 ---
 
-## ⚡ Super Easy 1-Command Setup (Beginner Friendly!)
+## ⚡ Easy Step-by-Step Setup (Windows, macOS & Linux)
 
-You do **not** need to be a programmer to run this. Just follow these 2 tiny steps on **Windows 10 / 11**!
-
-### Option 1: Double-Click Setup (No Typing Needed!)
-
-1. **Download this project**:
-   - Click the green **`Code`** button at the top of [WorldPixelMap/ClipCraft-by-WPM](https://github.com/WorldPixelMap/ClipCraft-by-WPM) → click **`Download ZIP`**.
-   - Right-click the ZIP file → **Extract All...** anywhere (for example `C:\ClipCraft`).
-2. **Double-click `start.bat`** inside the extracted folder!
-   - On the very first run, `start.bat` automatically runs **`install.bat`** to install **FFmpeg**, **Node.js**, **Python 3.12**, create `.venv`, and install all packages from [`requirements.txt`](requirements.txt) for you!
-   - Once finished, your browser opens **`http://127.0.0.1:8000`** automatically!
+You do **not** need to be a programmer to run **Local ClipCraft by WPM**. The single universal [`install.bat`](install.bat) installer automatically sets up **FFmpeg**, **Node.js**, **Python (3.11–3.14)**, a local `.venv`, all Python dependencies in [`requirements.txt`](requirements.txt), and the offline face tracker across **Windows**, **macOS**, and **Linux**.
 
 ---
 
-### Option 2: 1-Command Setup in Terminal
+### 🪟 Windows 10 / 11
 
-Open **PowerShell** / **Command Prompt** (Windows) or **Terminal** (macOS / Linux) inside the project folder and run **one single command**:
+#### Option A: Double-Click Setup (No Typing Needed!)
+1. **Download this project**:
+   - Click the green **`Code`** button at the top of [WorldPixelMap/ClipCraft-by-WPM](https://github.com/WorldPixelMap/ClipCraft-by-WPM) → click **`Download ZIP`**.
+   - Right-click the ZIP file → **Extract All...** anywhere (for example `C:\ClipCraft`).
+2. **Double-click `start.bat`** inside the extracted folder.
+   - On the first run, `start.bat` automatically runs **`install.bat`**, which checks/installs **FFmpeg**, **Node.js LTS**, and **Python 3.12** via `winget` (if missing), creates `.venv`, installs/upgrades all packages from [`requirements.txt`](requirements.txt), and caches the YuNet face tracker.
+3. Once finished, your browser opens **`http://127.0.0.1:8000`** automatically!
 
-**Clone + open folder (if using Git):**
-```bash
-git clone https://github.com/WorldPixelMap/ClipCraft-by-WPM.git
-cd ClipCraft-by-WPM
-```
+#### Option B: Terminal Setup (PowerShell or CMD)
+1. **Clone and open the folder**:
+   ```powershell
+   git clone https://github.com/WorldPixelMap/ClipCraft-by-WPM.git
+   cd ClipCraft-by-WPM
+   ```
+2. **Run the installer** (also upgrades all packages anytime you re-run it):
+   ```powershell
+   .\install.bat
+   ```
+3. **Launch the app**:
+   ```powershell
+   .\start.bat
+   ```
+   Then open **`http://127.0.0.1:8000`** if your browser did not open automatically.
 
-**Install EVERYTHING in 1 command (Windows, macOS & Linux):**
-- **Windows (PowerShell or CMD):**
-  ```powershell
-  .\install.bat
-  ```
-- **macOS & Linux:**
-  ```bash
-  bash install.bat
-  ```
-*(The single `install.bat` installer automatically works on **Windows, macOS, and Linux** — checking/installing **FFmpeg**, **Node.js**, **Python 3.12**, creating `.venv`, installing every package inside [`requirements.txt`](requirements.txt), and caching the lightweight face tracker! Wait 1–2 minutes the first time.)*
+---
 
-**Start the app:**
-- **Windows:** Double-click `start.bat` (or run `.\start.bat`)
-- **macOS / Linux:** `.venv/bin/python run.py` then open **`http://127.0.0.1:8000`**
+### 🍎 macOS (Apple Silicon & Intel)
+
+1. **Open Terminal** (`Cmd + Space` → type `Terminal`) and clone (or unzip and `cd` into) the project folder:
+   ```bash
+   git clone https://github.com/WorldPixelMap/ClipCraft-by-WPM.git
+   cd ClipCraft-by-WPM
+   ```
+2. **Run the universal installer**:
+   ```bash
+   bash install.bat
+   ```
+3. **If Homebrew is not installed yet**:
+   - The terminal will list any missing tools (`ffmpeg`, `node`, `python@3.12`) and ask:
+     `Install Homebrew first? Type Y and press Enter to install (anything else cancels):`
+   - Type **`Y`** and press **Enter** (and follow any macOS password / Xcode Command Line Tools prompts).
+   - Homebrew will install automatically, load into your shell, install the missing tools, create `.venv`, install/upgrade all packages from [`requirements.txt`](requirements.txt), and cache the face tracker.
+4. **Start the app**:
+   ```bash
+   .venv/bin/python run.py
+   ```
+5. Open **`http://127.0.0.1:8000`** in your browser. *(Re-run `bash install.bat` anytime to update packages.)*
+
+---
+
+### 🐧 Linux (Ubuntu/Debian, Fedora/RHEL & Arch)
+
+1. **Open your terminal** and clone (or unzip and `cd` into) the project folder:
+   ```bash
+   git clone https://github.com/WorldPixelMap/ClipCraft-by-WPM.git
+   cd ClipCraft-by-WPM
+   ```
+2. **Run the universal installer**:
+   ```bash
+   bash install.bat
+   ```
+3. **Approve system package installation if prompted**:
+   - The installer detects your package manager (`apt-get` on Ubuntu/Debian, `dnf` on Fedora/RHEL, or `pacman` on Arch) and uses `sudo` (if not root) to install missing **FFmpeg**, **Node.js**, and **Python (3.11–3.14)** + `venv`.
+   - It then creates `.venv`, installs/upgrades all packages from [`requirements.txt`](requirements.txt), and caches the face tracker.
+4. **Start the app**:
+   ```bash
+   .venv/bin/python run.py
+   ```
+5. Open **`http://127.0.0.1:8000`** in your browser. *(Re-run `bash install.bat` anytime to update packages.)*
 
 ---
 
 <details>
 <summary><strong>Manual `requirements.txt` Install (Optional — Click to expand)</strong></summary>
 
-If you already have FFmpeg, Node.js, and Python 3.11–3.13 installed:
+If you already have **FFmpeg**, **Node.js**, and **Python 3.11–3.14** installed:
 ```bash
-pip install -r requirements.txt
+pip install --upgrade -r requirements.txt
 python run.py
 ```
+*(Use `python3` instead of `python` on macOS/Linux if needed.)*
 
 </details>
 
@@ -206,8 +245,14 @@ You do **not** always need to sign in — many videos work immediately without l
 
 ## 🧪 Running Tests (For Developers)
 
+**Windows:**
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+**macOS & Linux:**
+```bash
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
 ---
