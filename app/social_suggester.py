@@ -358,7 +358,7 @@ def build_platform_captions(
     channel_url: str = "",
     source_url: str = "",
 ) -> tuple[str, str, str, str]:
-    """Assemble YouTube and Facebook captions with explicit source video creator credit."""
+    """Assemble YouTube and Facebook captions with explicit source creator credit, as well as tool & developer credit."""
     hashtag_line = " ".join(hashtags)
     reason_line = " • ".join(moment.reasons[:2]) if moment.reasons else "Top Highlight"
 
@@ -382,6 +382,13 @@ def build_platform_captions(
     if has_public_src:
         source_line += f"\nWatch Full Video: {clean_src_url}"
 
+    tool_credit_line = (
+        "Clipped with: Local ClipCraft by WPM\n"
+        "https://github.com/WorldPixelMap/ClipCraft-by-WPM\n"
+        "Developer Credit:\n"
+        "HMJSarkar: https://www.instagram.com/hmjsarkar"
+    )
+
     body_part = f"{body_block.strip()}\n\n" if body_block.strip() else ""
 
     yt_caption = (
@@ -389,6 +396,7 @@ def build_platform_captions(
         f"{body_part}"
         f"{credit_line}\n"
         f"{source_line}\n"
+        f"{tool_credit_line}\n"
         f"Moment signal: {reason_line}\n\n"
         f"{hashtag_line}"
     )
@@ -405,7 +413,8 @@ def build_platform_captions(
         f"{body_part}"
         f"{fb_cta}\n\n"
         f"{credit_line}\n"
-        f"{source_line}\n\n"
+        f"{source_line}\n"
+        f"{tool_credit_line}\n\n"
         f"{hashtag_line}"
     )
 

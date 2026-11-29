@@ -1,6 +1,6 @@
 <div align="center">
   <img src="logo.png" alt="Local ClipCraft by WPM Logo" width="84" height="84" />
-  <h1>Local ClipCraft by WPM <img src="https://img.shields.io/badge/Version-v1.0.2-38bdf8?style=flat-square" alt="Version v1.0.2" /></h1>
+  <h1>Local ClipCraft by WPM <img src="https://img.shields.io/badge/Version-v1.0.3-38bdf8?style=flat-square" alt="Version v1.0.3" /></h1>
   <p>
     <strong>Turn long YouTube, Twitch, Kick, TikTok &amp; Facebook videos and live streams into viral short clips with word-by-word highlighted captions — 100% locally on your own computer!</strong>
   </p>
@@ -50,8 +50,8 @@
   - Keep **100% Zero AI** by default, or enable local **Ollama** (`127.0.0.1:11434`) or **LM Studio** (`127.0.0.1:1234`) for topic-based moment search (`"find moments about..."`) and viral hook/caption polish.
 - **Pre-Edited Reel Captioner**:
   - Already edited your reel? Upload it in the **Caption Your Pre-Edited Reel** section to burn highlighted captions onto the full video without slicing it (supports offline transcription or your own pasted script / `.SRT`!).
-- **Ready-to-Post Upload Copy Kit (With Creator Credit)**:
-  - Generates a **Title**, **YouTube Shorts / Facebook Reels Caption** (automatically including **source creator credit**, `@handle` / channel link, and original video link), and **Hashtags** for every single clip with 1-click **Copy** buttons and **Download All (.ZIP)**.
+- **Ready-to-Post Upload Copy Kit (With Creator, Tool & Developer Credit)**:
+  - Generates a **Title**, **YouTube Shorts / Facebook Reels Caption** (automatically including **source creator credit**, `@handle` / channel link, original video link, and **Local ClipCraft by WPM / HMJSarkar tool & developer credit**), and **Hashtags** for every single clip with 1-click **Copy** buttons and **Download All (.ZIP)**.
 
 ---
 

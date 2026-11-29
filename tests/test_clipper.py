@@ -245,6 +245,14 @@ class TestHindiHinglishAndSocial(unittest.TestCase):
         self.assertIn("https://www.twitch.tv/videos/123456789", social.facebook_caption)
         self.assertIn("Title:", social.copy_all_youtube)
         self.assertIn("Title:", social.copy_all_facebook)
+        self.assertIn("Clipped with: Local ClipCraft by WPM", social.youtube_caption)
+        self.assertIn("https://github.com/WorldPixelMap/ClipCraft-by-WPM", social.youtube_caption)
+        self.assertIn("Developer Credit:\nHMJSarkar: https://www.instagram.com/hmjsarkar", social.youtube_caption)
+        self.assertIn("Clipped with: Local ClipCraft by WPM", social.facebook_caption)
+        self.assertIn("https://github.com/WorldPixelMap/ClipCraft-by-WPM", social.facebook_caption)
+        self.assertIn("Developer Credit:\nHMJSarkar: https://www.instagram.com/hmjsarkar", social.facebook_caption)
+        self.assertIn("Developer Credit:\nHMJSarkar: https://www.instagram.com/hmjsarkar", social.copy_all_youtube)
+        self.assertIn("Developer Credit:\nHMJSarkar: https://www.instagram.com/hmjsarkar", social.copy_all_facebook)
 
 
 class TestSyntheticClippingPipeline(unittest.TestCase):
@@ -1139,6 +1147,10 @@ class TestNewFeaturesSuite(unittest.TestCase):
         self.assertIn("#गेमिंग", social.hashtags)
         self.assertIn("#Hindi", social.hashtags)
         self.assertIn("कमेंट में अपनी राय", social.facebook_caption)
+        self.assertIn("Clipped with: Local ClipCraft by WPM", social.youtube_caption)
+        self.assertIn("https://github.com/WorldPixelMap/ClipCraft-by-WPM", social.youtube_caption)
+        self.assertIn("Developer Credit:\nHMJSarkar: https://www.instagram.com/hmjsarkar", social.youtube_caption)
+        self.assertIn("Developer Credit:\nHMJSarkar: https://www.instagram.com/hmjsarkar", social.facebook_caption)
 
     def test_subtitle_429_does_not_abort_video_download(self) -> None:
         from unittest.mock import patch
