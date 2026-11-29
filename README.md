@@ -8,6 +8,10 @@
     No paid APIs • No cloud AI keys • Works on minimal PCs • Universal Human-Face Cam Frame • English, Hindi &amp; Hinglish Captions
   </p>
   <p>
+    <a href="https://youtu.be/Nl2jBG7xdjE?si=Z9sV5VlwKUqMNuV6" target="_blank" rel="noopener noreferrer">
+      <img src="https://img.shields.io/badge/Watch_Tutorial-YouTube-red?style=for-the-badge&amp;logo=youtube&amp;logoColor=white" alt="Watch Full Tutorial on YouTube" />
+    </a>
+    &nbsp;
     <a href="https://www.paypal.com/cgi-bin/webscr?cmd=_xclick&amp;business=hmjsarkar%40gmail.com&amp;item_name=Support+Local+ClipCraft+by+WPM&amp;currency_code=USD&amp;no_shipping=1&amp;amount=5.00">
       <img src="https://img.shields.io/badge/Support_Developer-PayPal-0070ba?style=for-the-badge&amp;logo=paypal&amp;logoColor=white" alt="Support Developer via PayPal" />
     </a>
@@ -64,6 +68,22 @@
 | Face-Tracked 9:16 Clips with Cam Frame | Copy-Paste Titles, Captions & Hashtags |
 | :---: | :---: |
 | ![Generated Clips](screenshots/4.png) | ![Upload Copy Kit](screenshots/5.png) |
+
+---
+
+## 📺 Full Video Tutorial & Demo
+
+Watch the complete step-by-step video tutorial to see **Local ClipCraft by WPM** in action (installation, clipping, live streams & custom captions):
+
+<div align="center">
+  <a href="https://youtu.be/Nl2jBG7xdjE?si=Z9sV5VlwKUqMNuV6" target="_blank" rel="noopener noreferrer">
+    <img src="https://img.youtube.com/vi/Nl2jBG7xdjE/maxresdefault.jpg" alt="Local ClipCraft by WPM - Full Video Tutorial & Demo" width="760" style="max-width: 100%; border-radius: 8px;" />
+  </a>
+  <br /><br />
+  <a href="https://youtu.be/Nl2jBG7xdjE?si=Z9sV5VlwKUqMNuV6" target="_blank" rel="noopener noreferrer">
+    <img src="https://img.shields.io/badge/Watch_Full_Tutorial-YouTube-red?style=for-the-badge&amp;logo=youtube&amp;logoColor=white" alt="Watch Full Tutorial on YouTube" />
+  </a>
+</div>
 
 ---
 
@@ -283,6 +303,7 @@ You may only use this tool as provided. Modifying, reselling, redistributing, ho
   <br />
   Developer: <strong>HMJSarkar</strong>
   <br /><br />
+  <a href="https://youtu.be/Nl2jBG7xdjE?si=Z9sV5VlwKUqMNuV6">📺 Video Tutorial</a> •
   <a href="https://www.paypal.com/cgi-bin/webscr?cmd=_xclick&amp;business=hmjsarkar%40gmail.com&amp;item_name=Support+Local+ClipCraft+by+WPM&amp;currency_code=USD&amp;no_shipping=1&amp;amount=5.00">💙 Support (PayPal)</a> •
   <a href="https://worldpixelmap.in/">🌐 Website</a> •
   <a href="https://www.facebook.com/HMJSarkar">📘 Facebook</a> •
