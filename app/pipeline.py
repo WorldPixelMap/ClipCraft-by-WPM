@@ -987,11 +987,22 @@ class JobManager:
         self.update_job(job_id, duration=true_duration)
 
         ollama_model = req.ollama_model.strip() if req.ollama_enabled else ""
-        if req.manual_start is not None or req.manual_end is not None:
-            m_start = max(0.0, min(true_duration - 1.5, float(req.manual_start or 0.0)))
-            m_end = min(true_duration, float(req.manual_end or (m_start + req.clip_duration)))
-            if m_end <= m_start + 1.0:
-                m_end = min(true_duration, m_start + min(15.0, float(req.clip_duration)))
+        has_manual_start = req.manual_start is not None
+        has_manual_end = req.manual_end is not None
+        has_manual_range = has_manual_start or has_manual_end
+
+        m_start = max(0.0, min(true_duration - 1.5, float(req.manual_start or 0.0)))
+        m_end = min(true_duration, float(req.manual_end if has_manual_end else true_duration))
+        if m_end <= m_start + 1.0:
+            m_end = min(true_duration, m_start + min(15.0, float(req.clip_duration)))
+
+        # If user explicitly requested 1 clip AND gave both manual start and end bounding a single clip length
+        if (
+            req.num_clips == 1
+            and has_manual_start
+            and has_manual_end
+            and (m_end - m_start) <= max(float(req.clip_duration) * 1.35, 20.0)
+        ):
             audio_analysis = analyze_audio_signal(video_path, true_duration)
             moments = [
                 MomentCandidate(
@@ -1017,6 +1028,8 @@ class JobManager:
                 ollama_model=ollama_model,
                 ollama_topic=req.ollama_topic if req.ollama_enabled else "",
                 ai_provider=req.ai_provider.value,
+                start_time=m_start if has_manual_range else 0.0,
+                end_time=m_end if has_manual_range else None,
             )
 
         total = len(moments)

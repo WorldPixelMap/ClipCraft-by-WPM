@@ -715,10 +715,14 @@ def _refine_clip_bounds(
     opening_points: list[tuple[float, float]],
     closing_points: list[tuple[float, float]],
     grid: _TranscriptGrid | None,
+    range_start: float = 0.0,
+    range_end: float | None = None,
 ) -> tuple[float, float]:
-    """Advance past dead leading non-speech intros and snap start/end onto clean sentence/pause boundaries."""
-    s_target = cand_start
-    e_target = cand_end
+    """Advance past dead leading non-speech intros and snap start/end onto clean sentence/pause boundaries within range bounds."""
+    r_start = max(0.0, range_start)
+    r_end = duration if range_end is None else min(duration, range_end)
+    s_target = max(r_start, cand_start)
+    e_target = min(r_end, cand_end)
 
     if grid is not None and grid.spoken_segments:
         lo = max(0, bisect.bisect_left(grid.seg_starts, cand_start) - 1)
@@ -731,8 +735,8 @@ def _refine_clip_bounds(
                 break
         if first_spoken_t is not None and (first_spoken_t - cand_start) > 1.8:
             desired_len = cand_end - cand_start
-            shifted_s = max(0.0, first_spoken_t - 0.22)
-            shifted_e = min(duration, max(cand_end, shifted_s + desired_len))
+            shifted_s = max(r_start, first_spoken_t - 0.22)
+            shifted_e = min(r_end, max(cand_end, shifted_s + desired_len))
             if shifted_e - shifted_s >= min_clip_len:
                 s_target = shifted_s
                 e_target = shifted_e
@@ -740,16 +744,16 @@ def _refine_clip_bounds(
     s_snap = _snap_scored_boundary(
         s_target,
         opening_points,
-        min_bound=max(0.0, s_target - 3.5),
+        min_bound=max(r_start, s_target - 3.5),
         max_bound=min(e_target - min_clip_len, s_target + 3.5),
     )
     e_snap = _snap_scored_boundary(
         e_target,
         closing_points,
         min_bound=max(s_snap + min_clip_len, e_target - 3.5),
-        max_bound=min(duration, s_snap + max_clip_len, e_target + 3.5),
+        max_bound=min(r_end, s_snap + max_clip_len, e_target + 3.5),
     )
-    return s_snap, e_snap
+    return round(s_snap, 2), round(e_snap, 2)
 
 
 def _extract_content_word_set(segments: list[TranscriptSegment], start: float, end: float) -> set[str]:
@@ -783,12 +787,20 @@ def detect_best_moments(
     ollama_model: str = "",
     ollama_topic: str = "",
     ai_provider: str = "auto",
+    start_time: float = 0.0,
+    end_time: float | None = None,
 ) -> tuple[list[MomentCandidate], AudioAnalysis]:
     """
     Pick top N non-overlapping highlight moments using strictly deterministic (Zero-AI) signals:
     YouTube Most-Replayed heatmap prominence + speech-band audio DSP + climax arc +
     bilingual transcript hooks + clean sentence boundary snapping (with optional local AI boost).
+    Optionally bounded within [start_time, end_time].
     """
+    range_start = max(0.0, min(duration - 1.0, float(start_time or 0.0)))
+    range_end = min(duration, max(range_start + 1.0, float(end_time if end_time is not None else duration)))
+    window_dur = range_end - range_start
+    is_manual_range = (range_start > 0.05) or (range_end < duration - 0.05)
+
     segments = segments or []
     heatmap = heatmap or []
 
@@ -798,32 +810,32 @@ def detect_best_moments(
     heatmap_1hz = _build_heatmap_curve(heatmap, n_bins, duration)
     opening_points, closing_points = _find_semantic_boundaries(audio, segments, duration)
 
-    max_feasible_dur = max(6.0, duration / max(1, num_clips) * 0.92)
-    base_dur = float(min(target_duration, max_feasible_dur)) if duration < num_clips * (target_duration + 3) else float(target_duration)
+    max_feasible_dur = max(6.0, window_dur / max(1, num_clips) * 0.92)
+    base_dur = float(min(target_duration, max_feasible_dur)) if window_dur < num_clips * (target_duration + 3) else float(target_duration)
     min_clip_len = max(5.0, min(14.0, base_dur * 0.65))
-    max_clip_len = min(duration, max(min_clip_len + 2.0, base_dur * 1.25))
+    max_clip_len = min(window_dur, max(min_clip_len + 2.0, base_dur * 1.25))
 
-    if duration <= 8.0:
+    if window_dur <= 8.0:
         return [
             MomentCandidate(
                 rank=1,
-                start=0.0,
-                end=round(duration, 2),
-                duration=round(duration, 2),
+                start=round(range_start, 2),
+                end=round(range_end, 2),
+                duration=round(window_dur, 2),
                 score=90.0,
                 audio_score=85.0,
-                reasons=["Full Video Highlight"],
-                title_snippet=" ".join(s.text for s in segments)[:120],
+                reasons=["Manual Range Highlight" if is_manual_range else "Full Video Highlight"],
+                title_snippet=" ".join(s.text for s in segments if s.end > range_start and s.start < range_end)[:120],
             )
         ], audio
 
     win_lengths = sorted({
         max(5, int(round(base_dur * 0.78))),
         max(6, int(round(base_dur))),
-        min(int(duration), max(7, int(round(base_dur * 1.2)))),
+        min(int(window_dur), max(7, int(round(base_dur * 1.2)))),
     })
 
-    step = 1 if duration < 240 else (2 if duration < 1800 else 3)
+    step = 1 if window_dur < 240 else (2 if window_dur < 1800 else 3)
     has_heatmap = heatmap_1hz is not None and float(np.max(heatmap_1hz)) > 0.05
     grid = _build_transcript_grid(segments, n_bins) if segments else None
     has_transcript = grid is not None and len(grid.spoken_segments) >= 3
@@ -945,7 +957,7 @@ def detect_best_moments(
         else:
             combined = a_score
 
-        if s_int == 0 and duration > 90 and h_score < 0.55:
+        if s_int == int(math.floor(range_start)) and not is_manual_range and duration > 90 and h_score < 0.55:
             combined *= 0.90
 
         return {
@@ -962,11 +974,13 @@ def detect_best_moments(
         }
 
     raw_candidates: list[dict] = []
+    s_start_int = int(math.floor(range_start))
+    s_end_int = min(n_bins, int(math.ceil(range_end)))
     for w_len in win_lengths:
-        if w_len > duration:
+        if w_len > window_dur:
             continue
-        for s_int in range(0, max(1, n_bins - w_len + 1), step):
-            e_int = min(n_bins, s_int + w_len)
+        for s_int in range(s_start_int, max(s_start_int + 1, s_end_int - w_len + 1), step):
+            e_int = min(s_end_int, s_int + w_len)
             if e_int - s_int < 5:
                 continue
             cand = _fast_score_window(s_int, e_int)
@@ -974,15 +988,15 @@ def detect_best_moments(
                 raw_candidates.append(cand)
 
     if not raw_candidates:
-        seg_len = duration / max(1, num_clips)
+        seg_len = window_dur / max(1, num_clips)
         return [
             MomentCandidate(
                 rank=i + 1,
-                start=round(i * seg_len, 2),
-                end=round(min(duration, (i + 1) * seg_len), 2),
-                duration=round(min(duration, (i + 1) * seg_len) - i * seg_len, 2),
+                start=round(range_start + i * seg_len, 2),
+                end=round(min(range_end, range_start + (i + 1) * seg_len), 2),
+                duration=round(min(range_end, range_start + (i + 1) * seg_len) - (range_start + i * seg_len), 2),
                 score=70.0,
-                reasons=["Balanced Timeline Split"],
+                reasons=["Manual Range Split" if is_manual_range else "Balanced Timeline Split"],
             )
             for i in range(num_clips)
         ], audio
@@ -1008,8 +1022,8 @@ def detect_best_moments(
             base_s = int(c["start"])
             w_len = int(c["end"] - c["start"])
             for offset in (-1, 1):
-                ns = max(0, base_s + offset)
-                ne = min(n_bins, ns + w_len)
+                ns = max(s_start_int, base_s + offset)
+                ne = min(s_end_int, ns + w_len)
                 if ne - ns >= 5 and (ns, ne) not in seen_pairs:
                     seen_pairs.add((ns, ne))
                     rcand = _fast_score_window(ns, ne)
@@ -1027,7 +1041,7 @@ def detect_best_moments(
                 c["combined"] = 0.38 * c["heatmap_score"] + 0.30 * c["audio_score"] + 0.32 * t_exact
             else:
                 c["combined"] = 0.48 * c["audio_score"] + 0.52 * t_exact
-            if c["start"] == 0.0 and duration > 90 and c["heatmap_score"] < 0.55:
+            if c["start"] == 0.0 and not is_manual_range and duration > 90 and c["heatmap_score"] < 0.55:
                 c["combined"] *= 0.90
 
     refined_pool.sort(key=lambda c: c["combined"], reverse=True)
@@ -1065,10 +1079,10 @@ def detect_best_moments(
 
     selected: list[MomentCandidate] = []
     selected_word_sets: list[set[str]] = []
-    if duration > max(90.0, num_clips * base_dur * 2.5):
-        min_gap = min(20.0, max(2.0, duration * 0.012))
+    if window_dur > max(90.0, num_clips * base_dur * 2.5):
+        min_gap = min(20.0, max(2.0, window_dur * 0.012))
     else:
-        min_gap = 2.0 if duration > 90 else 0.5
+        min_gap = 2.0 if window_dur > 90 else 0.5
 
     for cand in refined_pool:
         if len(selected) >= num_clips:
@@ -1083,6 +1097,8 @@ def detect_best_moments(
             opening_points=opening_points,
             closing_points=closing_points,
             grid=grid,
+            range_start=range_start,
+            range_end=range_end,
         )
 
         overlaps = any(not (e_snap + min_gap <= ex.start or s_snap >= ex.end + min_gap) for ex in selected)
@@ -1115,8 +1131,10 @@ def detect_best_moments(
         for tag in t_tags:
             if tag not in reasons:
                 reasons.append(tag)
+        if is_manual_range and "Manual Window" not in reasons and len(reasons) < 3:
+            reasons.append("Manual Window")
         if not reasons:
-            reasons.append("Top Dynamic Moment")
+            reasons.append("Manual Range Highlight" if is_manual_range else "Top Dynamic Moment")
 
         selected.append(
             MomentCandidate(
@@ -1134,18 +1152,23 @@ def detect_best_moments(
         )
         selected_word_sets.append(cand_words)
 
-    # Fallback pass: if tight duration or text diversity prevented filling num_clips, relax cleanly
+    # Fallback pass 1: if tight duration or text diversity prevented filling num_clips, relax cleanly
     if len(selected) < num_clips:
         for cand in refined_pool:
             if len(selected) >= num_clips:
                 break
-            s_c, e_c = cand["start"], min(duration, cand["end"])
+            s_c, e_c = max(range_start, cand["start"]), min(range_end, cand["end"])
+            if e_c - s_c < min_clip_len:
+                continue
             overlap_amt = max(
                 (max(0.0, min(e_c, ex.end) - max(s_c, ex.start)) for ex in selected),
                 default=0.0,
             )
             if overlap_amt > (e_c - s_c) * 0.25:
                 continue
+            r_tags = list(cand["t_tags"][:2])
+            if is_manual_range and "Manual Window" not in r_tags and len(r_tags) < 2:
+                r_tags.append("Manual Window")
             selected.append(
                 MomentCandidate(
                     rank=len(selected) + 1,
@@ -1156,10 +1179,49 @@ def detect_best_moments(
                     heatmap_score=round(cand["heatmap_score"] * 100, 1),
                     audio_score=round(cand["audio_score"] * 100, 1),
                     transcript_score=round(cand["transcript_score"] * 100, 1),
-                    reasons=cand["t_tags"][:2] or ["Additional Highlight"],
+                    reasons=r_tags or (["Manual Range Highlight"] if is_manual_range else ["Additional Highlight"]),
                     title_snippet=cand["preview"],
                 )
             )
+
+    # Fallback pass 2: if still fewer than num_clips, fill uncovered gaps in [range_start, range_end]
+    if len(selected) < num_clips:
+        target_fill_len = float(min(base_dur, max_clip_len))
+        occupied = sorted([(m.start, m.end) for m in selected], key=lambda x: x[0])
+        gaps: list[tuple[float, float]] = []
+        cur_pos = range_start
+        for s_occ, e_occ in occupied:
+            if s_occ - cur_pos >= min_clip_len:
+                gaps.append((cur_pos, s_occ))
+            cur_pos = max(cur_pos, e_occ)
+        if range_end - cur_pos >= min_clip_len:
+            gaps.append((cur_pos, range_end))
+
+        while len(selected) < num_clips and gaps:
+            gaps.sort(key=lambda g: g[1] - g[0], reverse=True)
+            g_start, g_end = gaps.pop(0)
+            g_len = g_end - g_start
+            if g_len < min_clip_len:
+                break
+            c_len = min(target_fill_len, g_len)
+            c_start = round(g_start, 2)
+            c_end = round(min(range_end, c_start + c_len), 2)
+            c_dur = round(c_end - c_start, 2)
+            selected.append(
+                MomentCandidate(
+                    rank=len(selected) + 1,
+                    start=c_start,
+                    end=c_end,
+                    duration=c_dur,
+                    score=65.0,
+                    audio_score=60.0,
+                    reasons=["Manual Range Coverage" if is_manual_range else "Timeline Coverage"],
+                    title_snippet=" ".join(s.text for s in segments if s.end > c_start and s.start < c_end)[:120],
+                )
+            )
+            rem_start = c_end + min_gap
+            if g_end - rem_start >= min_clip_len:
+                gaps.append((rem_start, g_end))
 
     return selected, audio
 

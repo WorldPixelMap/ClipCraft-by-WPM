@@ -30,7 +30,7 @@
   - **Smart Hook Detection** (questions, exclamations, catchy lines)
   - **Clean Pause Cutting** (never cuts off mid-word!)
   - **Auto-Prepended ~3s Video Hook Teaser** (pulls a punchy highlight teaser from inside the clip to hook viewers immediately, with clean caption separation)
-  - **Manual Start/End Range & Single-Clip Trim/Re-render** (`mm:ss` or `±1s` nudges to adjust boundaries on individual clips without re-running the whole video)
+  - **Manual Start/End Range Multi-Clip Generation & Trim/Re-render**: Set manual start and end timestamps to generate your desired number of highlight clips (e.g. 5, 7, 10) strictly within that window (or from manual start to video end), plus `mm:ss` or `±1s` nudges to adjust boundaries on individual clips without re-running the whole video.
   - **Dead-Air Jump-Cut Mode**: Optionally strips long silent pauses (`> 0.65s`) automatically while keeping word captions frame-accurate
 - **Word-by-Word Highlighted Captions & Inline Editor**:
   - Uses existing platform captions first (**0% AI!**), or falls back to **inbuilt offline Whisper speech models** (`Small`, `Base`, or `Tiny` via **Speech Caption Accuracy**, CPU-friendly with automatic offline fallback) with **frame-locked live A/V alignment**, packet-drop audio resampling, quiet-speech normalization, and multi-segment language detection.

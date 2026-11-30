@@ -298,6 +298,35 @@ class TestSyntheticClippingPipeline(unittest.TestCase):
             self.assertGreaterEqual(moments[0].end, 14.0)
             self.assertLessEqual(moments[0].start, 11.0)
 
+            # Test bounded manual range [start_time, end_time] with multi-clip
+            bounded_moments, _ = detect_best_moments(
+                video_path=src,
+                duration=28.0,
+                num_clips=2,
+                target_duration=8,
+                segments=segments,
+                start_time=10.0,
+                end_time=25.0,
+            )
+            self.assertEqual(len(bounded_moments), 2)
+            for m in bounded_moments:
+                self.assertGreaterEqual(m.start, 10.0)
+                self.assertLessEqual(m.end, 25.0)
+
+            # Test start-only manual range [start_time, end of video] with multi-clip
+            start_only_moments, _ = detect_best_moments(
+                video_path=src,
+                duration=28.0,
+                num_clips=2,
+                target_duration=8,
+                segments=segments,
+                start_time=12.0,
+            )
+            self.assertEqual(len(start_only_moments), 2)
+            for m in start_only_moments:
+                self.assertGreaterEqual(m.start, 12.0)
+                self.assertLessEqual(m.end, 28.0)
+
             words, cap_src, ai_used = get_clip_words(
                 video_path=src,
                 segments=segments,
@@ -723,6 +752,72 @@ class TestNewFeaturesSuite(unittest.TestCase):
             res = delete_job_output(job_id)
             self.assertTrue(res["deleted"])
             self.assertFalse(job_dir.exists())
+
+    def test_manual_range_multi_clip_pipeline(self) -> None:
+        import time as _time
+        job_id = "test_manual_range_multi"
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                local_src = Path(tmp) / "input_range.mp4"
+                subprocess.run(
+                    [
+                        _ffmpeg_exe(),
+                        "-y",
+                        "-v",
+                        "error",
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "testsrc=size=640x360:rate=24:duration=40",
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "sine=frequency=440:sample_rate=44100:duration=40",
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "ultrafast",
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-c:a",
+                        "aac",
+                        str(local_src),
+                    ],
+                    check=True,
+                )
+                req = ClipRequest(
+                    url="https://example.com/local",
+                    num_clips=3,
+                    clip_duration=10,
+                    highlighted_captions=False,
+                    aspect_ratio=AspectRatio.VERTICAL_FIT,
+                    caption_style=CaptionStyle.CLASSIC,
+                    caption_position=CaptionPosition.BOTTOM,
+                    manual_start=5.0,
+                    manual_end=38.0,
+                    keep_source=False,
+                    use_source_cache=False,
+                    encoder_mode=EncoderMode.CPU,
+                )
+                job_manager.submit_local_file_job(job_id=job_id, video_path=local_src, title="RangeTest", req=req)
+                deadline = _time.time() + 45.0
+                final = None
+                while _time.time() < deadline:
+                    cur = job_manager.get_job(job_id)
+                    if cur and cur.status in {"completed", "failed", "cancelled"}:
+                        final = cur
+                        break
+                    _time.sleep(0.25)
+
+                self.assertIsNotNone(final)
+                self.assertEqual(final.status, "completed", msg=str(final.error))
+                self.assertEqual(len(final.clips), 3)
+                for clip in final.clips:
+                    self.assertGreaterEqual(clip.start, 5.0)
+                    self.assertLessEqual(clip.end, 38.0)
+        finally:
+            if (OUTPUT_DIR / job_id).exists():
+                delete_job_output(job_id)
 
     def test_ollama_safe_fallback_and_cancel_job(self) -> None:
         # Unreachable or non-existent model always degrades cleanly without raising
