@@ -100,16 +100,34 @@ def _run_cancellable(
     cancel_event: threading.Event | None = None,
     proc_cb: Callable[[subprocess.Popen | None], None] | None = None,
 ) -> tuple[int, str]:
-    """Run an FFmpeg command while supporting instant user cancellation."""
+    """Run an FFmpeg command while supporting instant user cancellation without stderr pipe deadlocks."""
     proc = subprocess.Popen(
         cmd,
         cwd=str(cwd) if cwd else None,
-        stdout=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     if proc_cb:
         proc_cb(proc)
+
+    stderr_chunks: list[str] = []
+
+    def _drain_stderr() -> None:
+        if not proc.stderr:
+            return
+        try:
+            for line in proc.stderr:
+                stderr_chunks.append(line)
+                if len(stderr_chunks) > 80:
+                    del stderr_chunks[: len(stderr_chunks) - 80]
+        except Exception:
+            pass
+
+    t_err = threading.Thread(target=_drain_stderr, daemon=True)
+    t_err.start()
     try:
         while proc.poll() is None:
             if cancel_event and cancel_event.is_set():
@@ -120,11 +138,35 @@ def _run_cancellable(
                     proc.kill()
                 raise RuntimeError("Job cancelled by user.")
             time.sleep(0.15)
-        _, stderr_txt = proc.communicate()
-        return proc.returncode or 0, stderr_txt or ""
+        proc.wait()
+        t_err.join(timeout=1.5)
+        return proc.returncode or 0, "".join(stderr_chunks)
     finally:
         if proc_cb:
             proc_cb(None)
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=1.5)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        t_err.join(timeout=1.0)
+        if proc.stderr is not None:
+            try:
+                proc.stderr.close()
+            except Exception:
+                pass
+
+
+def _safe_float(raw: object, default: float = 0.0) -> float:
+    try:
+        val = float(raw)  # type: ignore[arg-type]
+        return val if math.isfinite(val) and val >= 0.0 else default
+    except (TypeError, ValueError):
+        return default
 
 
 @dataclass
@@ -140,20 +182,30 @@ def probe_video(video_path: Path) -> VideoInfo:
     cmd = [
         _tool_exe("ffprobe"),
         "-v", "error",
-        "-show_entries", "stream=codec_type,width,height:format=duration",
+        "-show_entries", "stream=codec_type,width,height,duration:format=duration",
         "-of", "json",
         str(video_path),
     ]
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
+    res = subprocess.run(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
+    )
     data = json.loads(res.stdout)
     width, height, has_audio = 1280, 720, False
+    stream_dur = 0.0
     for st in data.get("streams") or []:
         if st.get("codec_type") == "video" and st.get("width") and st.get("height"):
             width = int(st["width"])
             height = int(st["height"])
         elif st.get("codec_type") == "audio":
             has_audio = True
-    duration = float((data.get("format") or {}).get("duration") or 0.0)
+        stream_dur = max(stream_dur, _safe_float(st.get("duration")))
+    duration = _safe_float((data.get("format") or {}).get("duration")) or stream_dur
     return VideoInfo(width=width, height=height, duration=duration, has_audio=has_audio)
 
 

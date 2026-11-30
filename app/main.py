@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import subprocess
 import uuid
 import zipfile
@@ -16,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from app.caption_engine import is_offline_model_cached
 from app.face_tracker import is_face_model_cached
 from app.models import (
+    MAX_CLIPS_PER_JOB,
     AspectRatio,
     CaptionEngineMode,
     CaptionLanguage,
@@ -39,6 +41,7 @@ from app.ollama_service import check_lmstudio_status, check_local_ai_status, che
 from app.pipeline import (
     MUSIC_CACHE_DIR,
     OUTPUT_DIR,
+    SAFE_JOB_ID_RE,
     clear_source_cache,
     count_cached_sources,
     job_manager,
@@ -229,9 +232,9 @@ def inspect_source_video(req: InspectRequest) -> InspectResponse:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     max_clips = (
-        10
+        MAX_CLIPS_PER_JOB
         if (info.is_live and info.duration <= 0)
-        else max(1, min(10, int(info.duration // 12) or 1))
+        else max(1, min(MAX_CLIPS_PER_JOB, int(info.duration // 12) or 1))
     )
     return InspectResponse(
         video_id=info.video_id,
@@ -304,17 +307,22 @@ async def create_local_clip_job(
         raise HTTPException(status_code=400, detail="Unsupported file format. Please select an MP4, MKV, WEBM, or MOV file.")
 
     job_id = uuid.uuid4().hex[:10]
-    work_dir = OUTPUT_DIR / job_id / "_work"
+    job_dir = OUTPUT_DIR / job_id
+    work_dir = job_dir / "_work"
     work_dir.mkdir(parents=True, exist_ok=True)
     local_path = work_dir / f"local_source{ext}"
 
-    with local_path.open("wb") as out_f:
-        while chunk := await file.read(1024 * 1024):
-            out_f.write(chunk)
+    try:
+        with local_path.open("wb") as out_f:
+            while chunk := await file.read(1024 * 1024):
+                out_f.write(chunk)
+    except Exception:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise
 
     req = ClipRequest(
         url="https://example.com/local",
-        num_clips=max(1, min(10, num_clips)),
+        num_clips=max(1, min(MAX_CLIPS_PER_JOB, num_clips)),
         highlighted_captions=highlighted_captions,
         caption_language=caption_language,
         aspect_ratio=aspect_ratio,
@@ -378,13 +386,18 @@ async def caption_preedited_reel(
         raise HTTPException(status_code=400, detail="Unsupported reel format. Use MP4, MKV, WEBM, or MOV.")
 
     job_id = uuid.uuid4().hex[:10]
-    work_dir = OUTPUT_DIR / job_id / "_work"
+    job_dir = OUTPUT_DIR / job_id
+    work_dir = job_dir / "_work"
     work_dir.mkdir(parents=True, exist_ok=True)
     local_path = work_dir / f"reel_source{ext}"
 
-    with local_path.open("wb") as out_f:
-        while chunk := await file.read(1024 * 1024):
-            out_f.write(chunk)
+    try:
+        with local_path.open("wb") as out_f:
+            while chunk := await file.read(1024 * 1024):
+                out_f.write(chunk)
+    except Exception:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise
 
     title = Path(orig_name).stem or "Pre-Edited Reel"
     return job_manager.submit_reel_caption_job(
@@ -490,23 +503,41 @@ async def stream_job_events(job_id: str) -> StreamingResponse:
     )
 
 
+def _resolve_safe_job_dir(job_id: str) -> Path:
+    """Validate job_id and return an existing non-internal output directory."""
+    if not SAFE_JOB_ID_RE.fullmatch(job_id) or job_id.startswith("_"):
+        raise HTTPException(status_code=400, detail="Invalid job ID.")
+    job_dir = OUTPUT_DIR / job_id
+    if not job_dir.exists() or not job_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Job output not found.")
+    return job_dir
+
+
 @app.get("/api/jobs/{job_id}/download-all")
 def download_all_clips_zip(job_id: str) -> FileResponse:
     """Package generated MP4s, SRTs, and social_posts.txt into a disk-backed ZIP (low RAM)."""
-    job_dir = OUTPUT_DIR / job_id
-    if not job_dir.exists():
-        raise HTTPException(status_code=404, detail="Job output not found.")
+    job_dir = _resolve_safe_job_dir(job_id)
 
     zip_path = job_dir / f"clipcraft_{job_id}.zip"
     if not zip_path.exists():
-        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
-            for fpath in sorted(job_dir.iterdir()):
-                if (
-                    fpath.is_file()
-                    and not fpath.name.startswith("source.")
-                    and fpath.suffix.lower() in {".mp4", ".srt", ".txt"}
-                ):
+        files_to_pack = [
+            fpath
+            for fpath in sorted(job_dir.iterdir())
+            if fpath.is_file()
+            and not fpath.name.startswith("source.")
+            and fpath.suffix.lower() in {".mp4", ".srt", ".txt"}
+        ]
+        if not files_to_pack:
+            raise HTTPException(status_code=404, detail="No generated clip files found to package.")
+        tmp_zip = job_dir / f"clipcraft_{job_id}.{uuid.uuid4().hex[:6]}.zip.tmp"
+        try:
+            with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_STORED) as zf:
+                for fpath in files_to_pack:
                     zf.write(fpath, arcname=fpath.name)
+            tmp_zip.replace(zip_path)
+        finally:
+            if tmp_zip.exists():
+                tmp_zip.unlink(missing_ok=True)
 
     return FileResponse(
         path=zip_path,
@@ -518,9 +549,7 @@ def download_all_clips_zip(job_id: str) -> FileResponse:
 @app.post("/api/jobs/{job_id}/open-folder")
 def open_output_folder(job_id: str) -> dict:
     """Open the generated clips folder in Windows Explorer (local convenience)."""
-    job_dir = OUTPUT_DIR / job_id
-    if not job_dir.exists():
-        raise HTTPException(status_code=404, detail="Output folder not found.")
+    job_dir = _resolve_safe_job_dir(job_id)
     if os.name == "nt":
         subprocess.Popen(["explorer", str(job_dir.resolve())])
     return {"opened": str(job_dir.resolve())}

@@ -6,7 +6,7 @@
   <title>Local ClipCraft by WPM — Offline-First Stream &amp; Video Clipper</title>
   <link rel="icon" type="image/png" href="/favicon.png" />
   <link rel="shortcut icon" type="image/png" href="/favicon.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=4.9" />
+  <link rel="stylesheet" href="/static/styles.css?v=5.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -123,15 +123,27 @@
           <div class="controls-grid">
             <!-- Number of Clips -->
             <div class="control-box">
-              <label class="control-label">Number of Clips</label>
+              <label class="control-label" for="clipCountDisplay">Number of Clips <span class="label-hint">(1–50)</span></label>
               <div class="stepper">
                 <button type="button" class="step-btn" id="decClips" aria-label="Decrease clips">−</button>
-                <span class="step-val" id="clipCountDisplay">3</span>
+                <input
+                  type="number"
+                  class="step-val step-val-input"
+                  id="clipCountDisplay"
+                  min="1"
+                  max="50"
+                  step="1"
+                  value="3"
+                  aria-label="Number of clips (1 to 50)"
+                />
                 <button type="button" class="step-btn" id="incClips" aria-label="Increase clips">+</button>
                 <div class="quick-counts" role="group" aria-label="Quick clip count">
                   <button type="button" class="q-btn" data-count="1">1</button>
                   <button type="button" class="q-btn active" data-count="3">3</button>
                   <button type="button" class="q-btn" data-count="5">5</button>
+                  <button type="button" class="q-btn" data-count="10">10</button>
+                  <button type="button" class="q-btn" data-count="25">25</button>
+                  <button type="button" class="q-btn" data-count="50">50</button>
                 </div>
               </div>
               <input type="hidden" id="numClipsInput" value="3" />
@@ -768,6 +780,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=4.8"></script>
+  <script src="/static/app.js?v=5.0"></script>
 </body>
 </html>

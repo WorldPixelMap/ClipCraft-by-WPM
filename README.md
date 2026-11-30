@@ -30,7 +30,7 @@
   - **Smart Hook Detection** (questions, exclamations, catchy lines)
   - **Clean Pause Cutting** (never cuts off mid-word!)
   - **Auto-Prepended ~3s Video Hook Teaser** (pulls a punchy highlight teaser from inside the clip to hook viewers immediately, with clean caption separation)
-  - **Manual Start/End Range Multi-Clip Generation & Trim/Re-render**: Set manual start and end timestamps to generate your desired number of highlight clips (e.g. 5, 7, 10) strictly within that window (or from manual start to video end), plus `mm:ss` or `±1s` nudges to adjust boundaries on individual clips without re-running the whole video.
+  - **Manual Start/End Range Multi-Clip Generation & Trim/Re-render**: Set manual start and end timestamps to generate your desired number of highlight clips (e.g. 5, 10, up to 50) strictly within that window (or from manual start to video end), plus `mm:ss` or `±1s` nudges to adjust boundaries on individual clips without re-running the whole video.
   - **Dead-Air Jump-Cut Mode**: Optionally strips long silent pauses (`> 0.65s`) automatically while keeping word captions frame-accurate
 - **Word-by-Word Highlighted Captions & Inline Editor**:
   - Uses existing platform captions first (**0% AI!**), or falls back to **inbuilt offline Whisper speech models** (`Small`, `Base`, or `Tiny` via **Speech Caption Accuracy**, CPU-friendly with automatic offline fallback) with **frame-locked live A/V alignment**, packet-drop audio resampling, quiet-speech normalization, and multi-segment language detection.
@@ -189,7 +189,7 @@ python run.py
 1. **Paste a Link**: Copy any video, VOD, or **live stream** link (YouTube `@handle/live`, Twitch channel, Kick channel, TikTok Live, Facebook Live, CHZZK, SOOP, Bilibili, `.m3u8`, `rtmp://`, etc.) and paste it into the link box (or click **Preview** to inspect live status, DVR support &amp; captions first).
    - *Clipping a live stream?* Click the **Live Stream** toggle button right after the link field (or click **Preview** on a live link) to reveal the **Live Stream Settings** card below the main controls — choose your **Live Stream Capture Window** (`30s`–`1 Hour`, default `2 min`), **Live Stream Mode** (`Live Now` or `From Stream Start` DVR if supported), and **Speech Caption Accuracy**. Leave the toggle OFF for normal VOD/local clipping!
    - *Don't want to paste a link?* Click **Local Video** next to Preview to pick a video already saved on your computer!
-2. **Choose How Many Clips**: Use the **− / +** buttons (or click **1**, **3**, or **5**) to choose how many clips you want.
+2. **Choose How Many Clips**: Enter any number (**1–50**), use the **− / +** buttons, or click quick presets (**1**, **3**, **5**, **10**, **25**, **50**) to choose how many clips you want.
 3. **Choose Format & Captions**:
    - **Clip Format**: Pick `9:16 Shorts`, `9:16 Blur` (great for tutorials), `Split 50/50`, or `16:9 Wide`, plus toggle **Auto Hook Clip** (~3s teaser).
    - **Highlighted Captions**: Keep **Word Highlight ON**, pick your highlight color (Yellow, Cyan, Lime, or Coral), and pick your **Caption Language** (`Auto`, `English`, `Hindi`, or `Hinglish`).

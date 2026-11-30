@@ -93,6 +93,9 @@ class QualityPreset(str, Enum):
     HD = "1080p"
 
 
+MAX_CLIPS_PER_JOB = 50
+
+
 class InspectRequest(BaseModel):
     url: str = Field(..., min_length=5, max_length=600)
     cookies_browser: str = Field(default="", max_length=24)
@@ -109,7 +112,7 @@ class InspectResponse(BaseModel):
     heatmap_points: int = 0
     caption_languages: list[str] = Field(default_factory=list)
     has_captions: bool = False
-    recommended_max_clips: int = 10
+    recommended_max_clips: int = MAX_CLIPS_PER_JOB
     is_live: bool = False
     live_status: str = ""
     supports_dvr_from_start: bool = False
@@ -117,7 +120,7 @@ class InspectResponse(BaseModel):
 
 class ClipRequest(BaseModel):
     url: str = Field(..., min_length=5, max_length=600)
-    num_clips: int = Field(default=3, ge=1, le=10)
+    num_clips: int = Field(default=3, ge=1, le=MAX_CLIPS_PER_JOB)
     highlighted_captions: bool = Field(default=True)
     caption_language: CaptionLanguage = Field(default=CaptionLanguage.AUTO)
     aspect_ratio: AspectRatio = Field(default=AspectRatio.VERTICAL_CROP)

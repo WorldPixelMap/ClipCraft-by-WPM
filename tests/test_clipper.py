@@ -26,8 +26,19 @@ from app.face_tracker import (
     track_corner_streamer_face,
     track_main_speaker_9_16,
 )
-from app.main import delete_job_output, get_local_ai_status, get_ollama_status, health_check, inspect_source_video, list_active_queue, wipe_source_cache
+from app.main import (
+    create_clip_job,
+    create_local_clip_job,
+    delete_job_output,
+    get_local_ai_status,
+    get_ollama_status,
+    health_check,
+    inspect_source_video,
+    list_active_queue,
+    wipe_source_cache,
+)
 from app.models import (
+    MAX_CLIPS_PER_JOB,
     AspectRatio,
     CaptionEngineMode,
     CaptionLanguage,
@@ -896,12 +907,36 @@ class TestNewFeaturesSuite(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
-        # Verify cancelling a queued job marks it cancelled cleanly
-        job = job_manager.submit_job(ClipRequest(url="https://www.youtube.com/watch?v=dQw4w9WgXcQ"), platform="YouTube")
-        cancelled = job_manager.cancel_job(job.job_id)
-        self.assertIsNotNone(cancelled)
-        self.assertIn(cancelled.status, {"cancelled", "running"})
-        job_manager.delete_job(job.job_id)
+        # Verify cancelling a job marks it cancelled cleanly without touching live network or stalling queue
+        import time as _time
+
+        dl_entered = _threading.Event()
+
+        def _blocked_download(url, work_dir, cancel_event=None, **kwargs):
+            dl_entered.set()
+            for _ in range(50):
+                if cancel_event and cancel_event.is_set():
+                    raise RuntimeError("Job cancelled by user.")
+                _time.sleep(0.05)
+            raise RuntimeError("Job cancelled by user.")
+
+        with patch("app.pipeline.download_video_and_captions", side_effect=_blocked_download):
+            job = job_manager.submit_job(ClipRequest(url="https://www.youtube.com/watch?v=dQw4w9WgXcQ"), platform="YouTube")
+            dl_entered.wait(timeout=3.0)
+            cancelled = job_manager.cancel_job(job.job_id)
+            self.assertIsNotNone(cancelled)
+            self.assertIn(cancelled.status, {"cancelled", "running"})
+            # Wait for the cancelled worker task to finish before deleting & moving to next test
+            deadline = _time.time() + 5.0
+            while _time.time() < deadline:
+                cur = job_manager.get_job(job.job_id)
+                if cur and cur.status == "cancelled":
+                    break
+                _time.sleep(0.05)
+            cur = job_manager.get_job(job.job_id)
+            self.assertIsNotNone(cur)
+            self.assertEqual(cur.status, "cancelled")
+            job_manager.delete_job(job.job_id)
 
     def test_caption_language_strictness_hinglish_nukta_and_split_cam_placement(self) -> None:
         # 1. _select_caption_languages never falls back to wrong languages
@@ -1372,7 +1407,7 @@ class TestNewFeaturesSuite(unittest.TestCase):
             resp = inspect_source_video(InspectRequest(url="https://www.twitch.tv/streamhost"))
             self.assertTrue(resp.is_live)
             self.assertTrue(resp.supports_dvr_from_start)
-            self.assertEqual(resp.recommended_max_clips, 10)
+            self.assertEqual(resp.recommended_max_clips, MAX_CLIPS_PER_JOB)
 
         # Fallback from DVR (--live-from-start) to live edge when platform lacks DVR formats
         seen_from_start: list[bool] = []
@@ -1747,6 +1782,249 @@ class TestNewFeaturesSuite(unittest.TestCase):
             self.assertEqual(cap_src, "offline_whisper_tiny")
             self.assertGreaterEqual(len(fake_vad.calls), 2)  # VAD retry happened cleanly
             self.assertEqual([w.word for w in hinglish_words], ["yeh", "live", "clip", "hai"])
+
+    def test_max_50_clips_limit_validation_detection_and_routes(self) -> None:
+        import asyncio
+        import io
+        from unittest.mock import patch
+
+        import numpy as np
+        from fastapi import UploadFile
+        from pydantic import ValidationError
+
+        from app.moment_detector import AudioAnalysis
+
+        self.assertEqual(MAX_CLIPS_PER_JOB, 50)
+
+        # 1. ClipRequest schema allows 1..50 and rejects <1 or >50
+        req_50 = ClipRequest(url="https://www.youtube.com/watch?v=dQw4w9WgXcQ", num_clips=50)
+        self.assertEqual(req_50.num_clips, 50)
+        with self.assertRaises(ValidationError):
+            ClipRequest(url="https://www.youtube.com/watch?v=dQw4w9WgXcQ", num_clips=51)
+        with self.assertRaises(ValidationError):
+            ClipRequest(url="https://www.youtube.com/watch?v=dQw4w9WgXcQ", num_clips=0)
+
+        # 2. /api/inspect recommends up to 50 clips for long videos and preserves duration scaling
+        long_insp = VideoInspection(
+            video_id="vod50",
+            platform="YouTube",
+            title="Long Stream VOD",
+            channel="Creator",
+            duration=1200.0,
+            thumbnail=None,
+            heatmap=[],
+            caption_languages=[],
+        )
+        short_insp = VideoInspection(
+            video_id="vod10",
+            platform="YouTube",
+            title="Short Video",
+            channel="Creator",
+            duration=120.0,
+            thumbnail=None,
+            heatmap=[],
+            caption_languages=[],
+        )
+        with patch("app.main.inspect_video", return_value=long_insp):
+            self.assertEqual(
+                inspect_source_video(InspectRequest(url="https://www.youtube.com/watch?v=vod50")).recommended_max_clips,
+                50,
+            )
+        with patch("app.main.inspect_video", return_value=short_insp):
+            self.assertEqual(
+                inspect_source_video(InspectRequest(url="https://www.youtube.com/watch?v=vod10")).recommended_max_clips,
+                10,
+            )
+
+        # 3. /api/clips and /api/clips/upload accept 50 clips and clamp >50 to 50
+        with patch("app.main.job_manager.submit_job", side_effect=lambda req, platform: req) as submit_mock:
+            submitted = create_clip_job(req_50)
+            self.assertEqual(submitted.num_clips, 50)
+            submit_mock.assert_called_once()
+
+        with patch("app.main.job_manager.submit_local_file_job") as local_mock:
+            import inspect as _inspect
+
+            local_mock.side_effect = lambda job_id, video_path, title, req: req
+            sig = _inspect.signature(create_local_clip_job)
+            form_defaults = {
+                k: p.default.default
+                for k, p in sig.parameters.items()
+                if k not in {"file", "num_clips"} and hasattr(p.default, "default")
+            }
+            for requested, expected in ((50, 50), (75, 50)):
+                upload = UploadFile(filename="sample.mp4", file=io.BytesIO(b"fake-mp4-bytes"))
+                created_job_id = None
+                try:
+                    res_req = asyncio.run(
+                        create_local_clip_job(file=upload, num_clips=requested, **form_defaults)
+                    )
+                    self.assertEqual(res_req.num_clips, expected)
+                    created_job_id = local_mock.call_args.kwargs["job_id"]
+                finally:
+                    if created_job_id:
+                        delete_job_output(created_job_id)
+
+        # 4. Moment detector produces 50 distinct ranked clips on both spacious (1800s) and tight (600s) timelines
+        for total_dur in (1800.0, 600.0):
+            n_10 = int(total_dur * 10)
+            t_grid = np.linspace(0.0, total_dur, n_10, endpoint=False, dtype=np.float32)
+            rms = (0.35 + 0.45 * np.abs(np.sin(t_grid * 0.4))).astype(np.float32)
+            flux = (0.2 + 0.3 * np.abs(np.cos(t_grid * 0.7))).astype(np.float32)
+            fake_audio = AudioAnalysis(
+                rms_10hz=rms,
+                flux_10hz=flux,
+                silence_mask_10hz=np.zeros(n_10, dtype=bool),
+                speech_band_10hz=np.full(n_10, 0.8, dtype=np.float32),
+                modulation_10hz=np.full(n_10, 0.6, dtype=np.float32),
+            )
+            segs = [
+                TranscriptSegment(
+                    text=f"Here is why step {i} actually matters! Wait for this twist.",
+                    start=float(i * 10),
+                    end=float(i * 10 + 8),
+                )
+                for i in range(int(total_dur // 10))
+            ]
+            with patch("app.moment_detector.analyze_audio_signal", return_value=fake_audio):
+                moments, _ = detect_best_moments(
+                    video_path=Path("dummy.mp4"),
+                    duration=total_dur,
+                    num_clips=50,
+                    target_duration=35,
+                    segments=segs,
+                )
+            self.assertEqual(len(moments), 50)
+            self.assertEqual([m.rank for m in moments], list(range(1, 51)))
+            for m in moments:
+                self.assertGreaterEqual(m.start, 0.0)
+                self.assertLessEqual(m.end, total_dur)
+                self.assertGreater(m.duration, 0.0)
+
+        # 5. Auto hook banner generator stays unique across 50 clips
+        used_hooks: set[str] = set()
+        for m in moments:
+            banner = generate_best_hook_banner(
+                clip_text=m.title_snippet,
+                video_title="Long Gaming & Tech Breakdown",
+                moment=m,
+                used_hooks=used_hooks,
+            )
+            self.assertTrue(banner)
+        self.assertEqual(len(used_hooks), 50)
+
+    def test_audit_hardening_routes_probe_and_trim_caption_sync(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import uuid
+        import zipfile
+        from fastapi import HTTPException
+
+        from app.main import download_all_clips_zip, open_output_folder
+        from app.models import GeneratedClip, JobStatus
+
+        # 1. Invalid/internal job IDs must be rejected by download-all and open-folder
+        for bad_id in ("_source_cache", "_music_cache", "../evil", "x"):
+            with self.assertRaises(HTTPException) as ctx1:
+                download_all_clips_zip(bad_id)
+            self.assertEqual(ctx1.exception.status_code, 400)
+            with self.assertRaises(HTTPException) as ctx2:
+                open_output_folder(bad_id)
+            self.assertEqual(ctx2.exception.status_code, 400)
+
+        # 2. probe_video handles 'N/A' format duration and falls back to stream duration cleanly
+        fake_ffprobe = SimpleNamespace(
+            stdout=json.dumps({
+                "format": {"duration": "N/A"},
+                "streams": [{"codec_type": "video", "width": 1920, "height": 1080, "duration": "12.5"}],
+            })
+        )
+        with patch("app.video_renderer.subprocess.run", return_value=fake_ffprobe):
+            info = probe_video(Path("dummy.mkv"))
+        self.assertEqual((info.width, info.height, info.duration, info.has_audio), (1920, 1080, 12.5, False))
+
+        # 3. update_clip shifts word timestamps accurately on trim even if unchanged caption_text is passed,
+        #    and strips the dropped prepended hook duration offset; download_all_clips_zip writes valid ZIP.
+        job_id = f"aud_{uuid.uuid4().hex[:6]}"
+        job_dir = OUTPUT_DIR / job_id
+        job_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            src_mp4 = job_dir / "source.mp4"
+            subprocess.run(
+                [
+                    _ffmpeg_exe(), "-v", "error", "-y",
+                    "-f", "lavfi", "-i", "testsrc=size=640x360:rate=24:duration=12",
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=12",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", str(src_mp4),
+                ],
+                check=True,
+            )
+            clip_mp4 = job_dir / "clip_1.mp4"
+            clip_mp4.write_bytes(b"placeholder")
+            hook_words = [
+                WordTimestamp(word="Hook", start=0.2, end=0.9),
+                WordTimestamp(word="MainOne", start=2.5, end=3.4),
+                WordTimestamp(word="MainTwo", start=4.5, end=5.4),
+            ]
+            job_obj = JobStatus(
+                job_id=job_id,
+                status="completed",
+                stage="Completed",
+                progress=100,
+                duration=12.0,
+                source_kept=True,
+                request_options={
+                    "aspect_ratio": "9:16-fit",
+                    "quality": "720p",
+                    "caption_language": "en",
+                    "highlight_color": "yellow",
+                    "caption_style": "classic",
+                    "caption_position": "bottom",
+                    "caption_scale": 1.0,
+                    "encoder_mode": "cpu",
+                },
+                clips=[
+                    GeneratedClip(
+                        rank=1,
+                        filename="clip_1.mp4",
+                        video_url=f"/output/{job_id}/clip_1.mp4",
+                        start=2.0,
+                        end=10.0,
+                        duration=10.0,  # 2.0s prepended hook + 8.0s clip
+                        score=95.0,
+                        caption_source="youtube_word_sync",
+                        hook_start=6.0,
+                        hook_end=8.0,
+                        words=hook_words,
+                    )
+                ],
+            )
+            job_manager._register_job(job_obj)
+            # Trim start forward by +1.0s (2.0 -> 3.0) while sending unchanged text:
+            # old_hook_dur=2.0 and delta_s=1.0 => total 3.0s subtracted; Hook (0.2..0.9) dropped;
+            # MainOne (2.5..3.4) -> (-0.5..0.4 -> clamped 0.0..0.4); MainTwo (4.5..5.4) -> (1.5..2.4)
+            updated = job_manager.update_clip(
+                job_id=job_id,
+                rank=1,
+                patch=ClipUpdateRequest(start=3.0, end=10.0, caption_text="Hook MainOne MainTwo"),
+            )
+            self.assertEqual(updated.caption_source, "youtube_word_sync")
+            self.assertEqual([w.word for w in updated.words], ["MainOne", "MainTwo"])
+            self.assertAlmostEqual(updated.words[0].start, 0.0, places=2)
+            self.assertAlmostEqual(updated.words[0].end, 0.4, places=2)
+            self.assertAlmostEqual(updated.words[1].start, 1.5, places=2)
+            self.assertAlmostEqual(updated.words[1].end, 2.4, places=2)
+
+            zip_resp = download_all_clips_zip(job_id)
+            zip_path = Path(zip_resp.path)
+            self.assertTrue(zip_path.exists())
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                names = set(zf.namelist())
+            self.assertIn("clip_1.mp4", names)
+            self.assertNotIn("source.mp4", names)
+        finally:
+            delete_job_output(job_id)
 
 
 if __name__ == "__main__":

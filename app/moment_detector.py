@@ -811,9 +811,11 @@ def detect_best_moments(
     opening_points, closing_points = _find_semantic_boundaries(audio, segments, duration)
 
     max_feasible_dur = max(6.0, window_dur / max(1, num_clips) * 0.92)
-    base_dur = float(min(target_duration, max_feasible_dur)) if window_dur < num_clips * (target_duration + 3) else float(target_duration)
+    is_tight_budget = window_dur < num_clips * (target_duration + 3)
+    base_dur = float(min(target_duration, max_feasible_dur)) if is_tight_budget else float(target_duration)
     min_clip_len = max(5.0, min(14.0, base_dur * 0.65))
-    max_clip_len = min(window_dur, max(min_clip_len + 2.0, base_dur * 1.25))
+    tight_cap = (window_dur / num_clips) * 1.05 if (is_tight_budget and num_clips >= 2) else (base_dur * 1.25)
+    max_clip_len = min(window_dur, max(min_clip_len + 2.0, min(base_dur * 1.25, tight_cap)))
 
     if window_dur <= 8.0:
         return [
@@ -1018,7 +1020,7 @@ def detect_best_moments(
     refined_pool: list[dict] = list(shortlist)
     if step > 1:
         seen_pairs = {(int(c["start"]), int(c["end"])) for c in refined_pool}
-        for c in shortlist[:14]:
+        for c in shortlist[: max(14, min(60, num_clips * 2))]:
             base_s = int(c["start"])
             w_len = int(c["end"] - c["start"])
             for offset in (-1, 1):
@@ -1079,10 +1081,13 @@ def detect_best_moments(
 
     selected: list[MomentCandidate] = []
     selected_word_sets: list[set[str]] = []
+    base_small_gap = 2.0 if window_dur > 90 else 0.5
     if window_dur > max(90.0, num_clips * base_dur * 2.5):
         min_gap = min(20.0, max(2.0, window_dur * 0.012))
+    elif is_tight_budget and num_clips >= 2:
+        min_gap = max(0.2, min(base_small_gap, (window_dur / max(1, num_clips)) * 0.08))
     else:
-        min_gap = 2.0 if window_dur > 90 else 0.5
+        min_gap = base_small_gap
 
     for cand in refined_pool:
         if len(selected) >= num_clips:
@@ -1187,21 +1192,26 @@ def detect_best_moments(
     # Fallback pass 2: if still fewer than num_clips, fill uncovered gaps in [range_start, range_end]
     if len(selected) < num_clips:
         target_fill_len = float(min(base_dur, max_clip_len))
+        gap_floor = (
+            max(4.5, min(min_clip_len, (window_dur / max(1, num_clips)) * 0.40))
+            if (is_tight_budget and num_clips >= 2)
+            else min_clip_len
+        )
         occupied = sorted([(m.start, m.end) for m in selected], key=lambda x: x[0])
         gaps: list[tuple[float, float]] = []
         cur_pos = range_start
         for s_occ, e_occ in occupied:
-            if s_occ - cur_pos >= min_clip_len:
+            if s_occ - cur_pos >= gap_floor:
                 gaps.append((cur_pos, s_occ))
             cur_pos = max(cur_pos, e_occ)
-        if range_end - cur_pos >= min_clip_len:
+        if range_end - cur_pos >= gap_floor:
             gaps.append((cur_pos, range_end))
 
         while len(selected) < num_clips and gaps:
             gaps.sort(key=lambda g: g[1] - g[0], reverse=True)
             g_start, g_end = gaps.pop(0)
             g_len = g_end - g_start
-            if g_len < min_clip_len:
+            if g_len < gap_floor:
                 break
             c_len = min(target_fill_len, g_len)
             c_start = round(g_start, 2)
@@ -1220,7 +1230,7 @@ def detect_best_moments(
                 )
             )
             rem_start = c_end + min_gap
-            if g_end - rem_start >= min_clip_len:
+            if g_end - rem_start >= gap_floor:
                 gaps.append((rem_start, g_end))
 
     return selected, audio

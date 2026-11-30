@@ -337,6 +337,9 @@ class JobManager:
             job = self._jobs.get(job_id)
             if not job:
                 return
+            ev = self._cancel_events.get(job_id)
+            if ev and ev.is_set() and kwargs.get("status") not in (None, "cancelled"):
+                kwargs.pop("status", None)
             for k, v in kwargs.items():
                 setattr(job, k, v)
 
@@ -536,6 +539,7 @@ class JobManager:
                 )
 
                 def _on_inspect(insp: VideoInspection) -> None:
+                    self._check_cancelled(job_id)
                     self.update_job(
                         job_id,
                         platform=insp.platform,
@@ -554,6 +558,7 @@ class JobManager:
                     )
 
                 def _dl_progress(pct: int, msg: str) -> None:
+                    self._check_cancelled(job_id)
                     mapped = 12 + int(pct * 0.28)
                     self.update_job(job_id, progress=mapped, message=msg)
 
@@ -1346,19 +1351,28 @@ class JobManager:
         src_info = probe_video(src_video)
         total_dur = src_info.duration if src_info.duration > 0 else job.duration
 
-        new_start = clip.start if patch.start is None else max(0.0, min(total_dur - 1.0, float(patch.start)))
+        new_start = (
+            clip.start
+            if patch.start is None
+            else max(0.0, min(max(0.0, total_dur - 0.6), float(patch.start)))
+        )
         new_end = clip.end if patch.end is None else min(total_dur, float(patch.end))
         if new_end <= new_start + 0.5:
             raise ValueError("End time must be at least 0.5s after start time.")
         trim_changed = (patch.start is not None and abs(new_start - clip.start) > 0.05) or (
             patch.end is not None and abs(new_end - clip.end) > 0.05
         )
+        old_hook_dur = (
+            round(clip.hook_end - clip.hook_start, 3)
+            if (clip.hook_start is not None and clip.hook_end is not None and clip.hook_end > clip.hook_start + 0.8)
+            else 0.0
+        )
         prepend_hook = (
             (clip.hook_start, clip.hook_end)
-            if (not trim_changed and clip.hook_start is not None and clip.hook_end is not None and clip.hook_end > clip.hook_start + 0.8)
+            if (not trim_changed and old_hook_dur > 0.0)
             else None
         )
-        hook_dur = round(prepend_hook[1] - prepend_hook[0], 3) if prepend_hook else 0.0
+        hook_dur = old_hook_dur if prepend_hook is not None else 0.0
         new_dur = round((new_end - new_start) + hook_dur, 2)
 
         aspect_ratio = AspectRatio(opts.get("aspect_ratio", AspectRatio.VERTICAL_CROP.value))
@@ -1387,35 +1401,42 @@ class JobManager:
 
         words = list(clip.words or [])
         cap_source = clip.caption_source
+        edited_tokens = (
+            [tok for tok in re.split(r"\s+", patch.caption_text.strip()) if tok]
+            if patch.caption_text is not None
+            else None
+        )
+        existing_tokens = [w.word.strip() for w in words if w.word.strip()]
+        text_changed = edited_tokens is not None and edited_tokens != existing_tokens
+
         if patch.words is not None:
             words = list(patch.words)
             cap_source = "edited_manual"
-        elif patch.caption_text is not None:
+        elif text_changed and patch.caption_text is not None:
             words = align_edited_text_to_words(
                 patch.caption_text,
-                existing_words=words,
+                existing_words=[] if trim_changed else words,
                 clip_duration=new_dur,
                 caption_language=cap_lang,
             )
             cap_source = "edited_manual" if words else "none"
-        elif (patch.start is not None or patch.end is not None) and words:
-            # Re-scale/clamp existing words smoothly if user adjusted clip trim range without editing text
-            old_span = max(0.5, clip.end - clip.start)
+        elif trim_changed and words:
+            # Shift existing word timestamps cleanly when trim boundaries change (dropping removed prepended hook)
             delta_s = new_start - clip.start
+            hook_shift = old_hook_dur if prepend_hook is None else 0.0
             shifted: list[WordTimestamp] = []
             for w in words:
-                ws = round(w.start - delta_s, 3)
-                we = round(w.end - delta_s, 3)
+                if hook_shift > 0.0 and w.end <= hook_shift + 0.02:
+                    continue
+                ws = round(w.start - hook_shift - delta_s, 3)
+                we = round(w.end - hook_shift - delta_s, 3)
                 if we > 0.0 and ws < new_dur:
                     ws_c = max(0.0, ws)
                     we_c = min(new_dur, max(ws_c + 0.05, we))
                     shifted.append(WordTimestamp(word=w.word, start=ws_c, end=we_c))
-            words = shifted if shifted else align_edited_text_to_words(
-                " ".join(w.word for w in words),
-                existing_words=[],
-                clip_duration=new_dur,
-                caption_language=cap_lang,
-            )
+            words = shifted
+            if not words:
+                cap_source = "none"
 
         work_dir = job_dir / f"_edit_{rank}_{uuid.uuid4().hex[:6]}"
         work_dir.mkdir(parents=True, exist_ok=True)
@@ -1487,15 +1508,21 @@ class JobManager:
                     "thumb_url": f"/output/{job_id}/{out_thumb.name}?v={ver}" if out_thumb.exists() else None,
                 }
             )
-            job.clips[target_idx] = updated
             # Remove stale zip bundle so next Download All includes updated clip
             stale_zip = job_dir / f"clipcraft_{job_id}.zip"
             if stale_zip.exists():
                 stale_zip.unlink(missing_ok=True)
             with self._lock:
-                if job_id in self._jobs:
-                    self._jobs[job_id] = job.model_copy(deep=True)
-            (job_dir / "job.json").write_text(job.model_dump_json(indent=2), encoding="utf-8")
+                live_job = self._jobs.get(job_id)
+                if live_job is not None:
+                    live_idx = next((i for i, c in enumerate(live_job.clips) if c.rank == rank), -1)
+                    if live_idx >= 0:
+                        live_job.clips[live_idx] = updated
+                    persisted_job = live_job.model_copy(deep=True)
+                else:
+                    job.clips[target_idx] = updated
+                    persisted_job = job
+            (job_dir / "job.json").write_text(persisted_job.model_dump_json(indent=2), encoding="utf-8")
             return updated
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)

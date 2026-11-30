@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 
 const PROFILES_STORAGE_KEY = "clipcraft_studio_profiles_v1";
+const MAX_CLIPS_PER_JOB = 50;
 
 const PAYPAL_CONFIG = {
   businessEmail: "hmjsarkar@gmail.com",
@@ -181,14 +182,23 @@ function pollYouTubeLogin() {
   }, 1100);
 }
 
-function setClipCount(n) {
-  const clamped = Math.max(1, Math.min(10, Number(n) || 3));
+function applyClipCountValue(clamped) {
   state.numClips = clamped;
   $("numClipsInput").value = String(clamped);
-  $("clipCountDisplay").textContent = String(clamped);
   document.querySelectorAll(".q-btn").forEach((b) => {
     b.classList.toggle("active", Number(b.dataset.count) === clamped);
   });
+}
+
+function setClipCount(n) {
+  const parsed = Number.parseInt(n, 10);
+  const clamped = Number.isFinite(parsed) ? Math.max(1, Math.min(MAX_CLIPS_PER_JOB, parsed)) : 3;
+  applyClipCountValue(clamped);
+  const disp = $("clipCountDisplay");
+  if (disp) {
+    if ("value" in disp) disp.value = String(clamped);
+    else disp.textContent = String(clamped);
+  }
 }
 
 function setActiveSeg(groupSelector, attrName, value) {
@@ -725,13 +735,14 @@ function renderClips(job) {
 
   const grid = $("clipsGrid");
   grid.innerHTML = "";
+  const videoPreload = job.clips.length > 12 ? "none" : "metadata";
 
   for (const clip of job.clips) {
     const card = document.createElement("article");
     card.className = "clip-card";
     const reasonsHtml = (clip.reasons || []).map((r) => `<span class="reason-tag">${escapeHtml(r)}</span>`).join("");
     const srtBtn = clip.srt_url
-      ? `<a class="dl-srt js-dl-srt" href="${clip.srt_url}" download="${clip.srt_filename || `clip_${clip.rank}.srt`}">Download .SRT</a>`
+      ? `<a class="dl-srt js-dl-srt" href="${escapeHtml(clip.srt_url)}" download="${escapeHtml(clip.srt_filename || `clip_${clip.rank}.srt`)}">Download .SRT</a>`
       : "";
 
     const social = clip.social || {
@@ -759,8 +770,8 @@ function renderClips(job) {
           <div class="sz-right"></div>
           <div class="sz-bottom">UI / Caption Safe Zone</div>
         </div>
-        <video controls playsinline preload="metadata" poster="${clip.thumb_url || ""}">
-          <source src="${clip.video_url}" type="video/mp4" />
+        <video controls playsinline preload="${videoPreload}" poster="${escapeHtml(clip.thumb_url || "")}">
+          <source src="${escapeHtml(clip.video_url)}" type="video/mp4" />
         </video>
       </div>
       <div class="clip-body">
@@ -831,7 +842,7 @@ function renderClips(job) {
         </div>
 
         <div class="clip-actions">
-          <a class="dl-mp4 js-dl-mp4" href="${clip.video_url}" download="${clip.filename}">Download MP4</a>
+          <a class="dl-mp4 js-dl-mp4" href="${escapeHtml(clip.video_url)}" download="${escapeHtml(clip.filename)}">Download MP4</a>
           ${srtBtn}
         </div>
       </div>
@@ -855,6 +866,7 @@ function renderClips(job) {
     const hookBadge = card.querySelector(".js-hook-badge");
     const editMsg = card.querySelector(".js-edit-msg");
     const saveEditBtn = card.querySelector(".js-save-edit");
+    let lastCaptionText = editableWordsText;
 
     toggleEditBtn.addEventListener("click", () => editPanel.classList.toggle("hidden"));
     card.querySelector(".js-s-minus").addEventListener("click", () => {
@@ -875,18 +887,25 @@ function renderClips(job) {
       saveEditBtn.textContent = "Re-burning...";
       editMsg.textContent = "Rendering updated clip...";
       try {
+        const patchPayload = {
+          start: Number(startInput.value),
+          end: Number(endInput.value),
+          hook_banner: hookInput ? hookInput.value.trim() : "",
+        };
+        if (textArea.value !== lastCaptionText) {
+          patchPayload.caption_text = textArea.value;
+        }
         const res = await fetch(`/api/jobs/${job.job_id}/clips/${clip.rank}/update`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            start: Number(startInput.value),
-            end: Number(endInput.value),
-            hook_banner: hookInput ? hookInput.value.trim() : "",
-            caption_text: textArea.value,
-          }),
+          body: JSON.stringify(patchPayload),
         });
         const updated = await res.json();
         if (!res.ok) throw new Error(updated.detail || "Could not update clip.");
+
+        lastCaptionText = textArea.value;
+        startInput.value = updated.start;
+        endInput.value = updated.end;
 
         const videoEl = card.querySelector("video");
         videoEl.poster = updated.thumb_url || "";
@@ -907,8 +926,22 @@ function renderClips(job) {
           }
         }
         card.querySelector(".js-dl-mp4").href = updated.video_url;
-        const srtEl = card.querySelector(".js-dl-srt");
-        if (srtEl && updated.srt_url) srtEl.href = updated.srt_url;
+        const actionsEl = card.querySelector(".clip-actions");
+        let srtEl = card.querySelector(".js-dl-srt");
+        if (updated.srt_url) {
+          if (!srtEl && actionsEl) {
+            srtEl = document.createElement("a");
+            srtEl.className = "dl-srt js-dl-srt";
+            srtEl.textContent = "Download .SRT";
+            actionsEl.appendChild(srtEl);
+          }
+          if (srtEl) {
+            srtEl.href = updated.srt_url;
+            srtEl.download = updated.srt_filename || `clip_${clip.rank}.srt`;
+          }
+        } else if (srtEl) {
+          srtEl.remove();
+        }
         editMsg.textContent = "Updated!";
         editMsg.classList.add("loaded");
       } catch (err) {
@@ -1136,6 +1169,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("submitBatchBtn").addEventListener("click", async () => {
     clearError();
+    setClipCount($("clipCountDisplay")?.value ?? state.numClips);
     const lines = $("batchUrlsInput").value
       .split(/\r?\n/)
       .map((s) => s.trim())
@@ -1145,6 +1179,8 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     anchorJobOutputAfter($("clipForm").closest(".hero-card"));
+    $("resultsSection").classList.add("hidden");
+    $("clipsGrid").innerHTML = "";
     let firstJob = null;
     for (const link of lines) {
       try {
@@ -1189,6 +1225,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("decClips").addEventListener("click", () => setClipCount(state.numClips - 1));
   $("incClips").addEventListener("click", () => setClipCount(state.numClips + 1));
+  $("clipCountDisplay").addEventListener("input", (e) => {
+    const raw = String(e.target.value || "").trim();
+    if (!raw) return;
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= MAX_CLIPS_PER_JOB) {
+      applyClipCountValue(parsed);
+    }
+  });
+  $("clipCountDisplay").addEventListener("change", (e) => setClipCount(e.target.value));
+  $("clipCountDisplay").addEventListener("blur", (e) => setClipCount(e.target.value));
   document.querySelectorAll(".q-btn").forEach((btn) => {
     btn.addEventListener("click", () => setClipCount(Number(btn.dataset.count)));
   });
@@ -1414,6 +1460,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("clipForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     clearError();
+    setClipCount($("clipCountDisplay")?.value ?? state.numClips);
     const url = $("urlInput").value.trim();
     if (!state.localFile && !url) {
       showError("Please enter a video/stream link or pick a Local Video file.");

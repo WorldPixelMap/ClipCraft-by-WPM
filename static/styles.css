@@ -460,6 +460,13 @@ body {
   font-weight: 700;
 }
 
+.label-hint {
+  font-weight: 500;
+  opacity: 0.78;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
 .sub-label {
   margin-top: 14px;
 }
@@ -467,7 +474,8 @@ body {
 .stepper {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .step-btn {
@@ -492,10 +500,34 @@ body {
   font-size: 1.1rem;
 }
 
+.step-val-input {
+  width: 46px;
+  height: 34px;
+  padding: 0 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  outline: none;
+  -moz-appearance: textfield;
+}
+
+.step-val-input:focus {
+  border-color: var(--accent);
+}
+
+.step-val-input::-webkit-outer-spin-button,
+.step-val-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 .quick-counts {
   margin-left: auto;
   display: flex;
-  gap: 5px;
+  gap: 4px;
+  flex-wrap: wrap;
 }
 
 .q-btn,
@@ -510,6 +542,11 @@ body {
   font-weight: 600;
   cursor: pointer;
   transition: all 0.15s;
+}
+
+.quick-counts .q-btn {
+  padding: 5px 8px;
+  font-size: 0.76rem;
 }
 
 .q-btn.active,

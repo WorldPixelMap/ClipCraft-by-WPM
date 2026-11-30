@@ -230,6 +230,7 @@ def _base_ydl_opts(cookies_browser: str = "") -> dict[str, Any]:
         "no_warnings": True,
         "noplaylist": True,
         "noprogress": True,
+        "socket_timeout": 20,
     }
     ffmpeg_dir = find_ffmpeg_dir()
     if ffmpeg_dir:
@@ -1057,12 +1058,16 @@ def _capture_live_stream_ffmpeg(
     def _read_stderr() -> None:
         if not proc.stderr:
             return
-        for raw_line in proc.stderr:
-            txt = raw_line.strip()
-            if txt:
-                stderr_lines.append(txt)
-                if len(stderr_lines) > 20:
-                    del stderr_lines[0]
+        try:
+            for raw_line in proc.stderr:
+                txt = raw_line.strip()
+                if txt:
+                    with state_lock:
+                        stderr_lines.append(txt)
+                        if len(stderr_lines) > 20:
+                            del stderr_lines[0]
+        except Exception:
+            pass
 
     t_out = threading.Thread(target=_read_stdout, daemon=True)
     t_err = threading.Thread(target=_read_stderr, daemon=True)
@@ -1105,18 +1110,24 @@ def _capture_live_stream_ffmpeg(
             proc_cb(None)
         if proc.poll() is None:
             _stop_ffmpeg_gracefully(proc)
-        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+        if proc.stdin is not None:
+            try:
+                proc.stdin.close()
+            except Exception:
+                pass
+        t_out.join(timeout=1.5)
+        t_err.join(timeout=1.5)
+        for pipe in (proc.stdout, proc.stderr):
             if pipe is not None:
                 try:
                     pipe.close()
                 except Exception:
                     pass
-        t_out.join(timeout=1.5)
-        t_err.join(timeout=1.5)
 
     captured_dur = _probe_media_duration(raw_mkv)
     if captured_dur < 3.0:
-        err_hint = stderr_lines[-1] if stderr_lines else "stream may be offline or unavailable"
+        with state_lock:
+            err_hint = stderr_lines[-1] if stderr_lines else "stream may be offline or unavailable"
         raise RuntimeError(f"Could not capture playable live stream from {platform} ({err_hint}).")
 
     if progress_cb:
