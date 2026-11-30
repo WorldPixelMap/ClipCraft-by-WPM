@@ -303,7 +303,7 @@ You may only use this tool as provided. Modifying, reselling, redistributing, ho
   <br />
   Developer: <strong>HMJSarkar</strong>
   <br /><br />
-  <a href="https://youtu.be/Nl2jBG7xdjE?si=Z9sV5VlwKUqMNuV6">📺 Video Tutorial</a> •
+  <a href="https://youtu.be/Nl2jBG7xdjE?si=Z9sV5VlwKUqMNuV6" target="_blank" rel="noopener noreferrer">📺 Video Tutorial</a> •
   <a href="https://www.paypal.com/cgi-bin/webscr?cmd=_xclick&amp;business=hmjsarkar%40gmail.com&amp;item_name=Support+Local+ClipCraft+by+WPM&amp;currency_code=USD&amp;no_shipping=1&amp;amount=5.00">💙 Support (PayPal)</a> •
   <a href="https://worldpixelmap.in/">🌐 Website</a> •
   <a href="https://www.facebook.com/HMJSarkar">📘 Facebook</a> •
